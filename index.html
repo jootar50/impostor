@@ -27,6 +27,8 @@ ol{list-style:none;padding:0}
 #card{min-height:190px;background:#2a2063}
 #kaito{display:block;margin:0 auto;width:320px;max-width:100%;image-rendering:pixelated}
 #role #card{min-height:170px}
+.q{background:#2a2063;border-radius:10px;padding:10px 14px;text-align:left}
+.q small{display:block;color:#ffd23f;margin-top:4px}
 </style>
 </head>
 <body>
@@ -54,8 +56,9 @@ ol{list-style:none;padding:0}
 <section id="role" hidden>
   <p id="theme"></p>
   <button id="card"></button>
-  <p id="starter"></p>
-  <p>Cada um fala <b>uma palavra</b> sobre o segredo, em voz alta. Deem duas voltas e discutam.</p>
+  <h2>Perguntas da rodada</h2>
+  <div id="questions"></div>
+  <p><b>Todos respondem</b> cada pergunta em voz alta, com poucas palavras e sem falar o segredo. Depois discutam e votem.</p>
   <button id="openVote" class="main">Abrir votação</button>
 </section>
 
@@ -82,6 +85,9 @@ const BANK={
 "Música":["Violão","Bateria","Microfone","Sanfona","Karaokê","Coral","Pandeiro","Fone de ouvido","Show","Samba","Forró","Piano","Refrão","Maestro","Violino","Caixa de som"],
 "Desenhos":["Bob Esponja","Turma da Mônica","Scooby-Doo","Shrek","Tom e Jerry","Pica-Pau","Frozen","O Rei Leão","Toy Story","Nemo","Os Simpsons","Dragon Ball","Naruto","Pokémon","Cebolinha","Patrulha Canina"]
 };
+
+// ===== PERGUNTAS: o jogo sorteia uma por participante =====
+const QUESTIONS=["Onde você costuma ver ou ouvir falar disso?","Que cor vem à sua cabeça?","Isso te passa alegria, nervoso ou calma?","Quem da turma tem mais a ver com isso?","Que som combina com isso?","Quando você conheceu isso?","Que outra coisa isso te lembra?","É mais coisa de criança, de jovem ou de adulto?","Que lugar combina com isso?","Se virasse um emoji, qual seria?","De 0 a 10, quanto você gosta disso?","Que momento do dia combina com isso?","Isso é mais antigo ou mais atual?","Que comida combina com isso?","Que animal isso te lembra?","Isso faz muito ou pouco barulho?","Quem ia gostar de ganhar algo sobre isso?","O que você faria se isso aparecesse na sua casa?","É mais fácil desenhar ou imitar?","Com que frequência você vê isso?","Que roupa combina com isso?","Isso é mais divertido sozinho ou em grupo?","Que dia da semana combina com isso?","Qual sentimento isso desperta na turma?"];
 
 const PREFIX="impostorturma-v1-";
 const $=id=>document.getElementById(id);
@@ -145,7 +151,7 @@ function viewFor(name){
   if(phase==="lobby")return base;
   if(!round.order.includes(name))return {...base,phase:"wait"};
   const imp=name===round.impostor;
-  if(phase==="role")return {...base,cat:round.cat,impostor:imp,word:imp?null:round.word,starter:round.starter};
+  if(phase==="role")return {...base,cat:round.cat,impostor:imp,word:imp?null:round.word,questions:round.questions};
   if(phase==="vote")return {...base,done:name in round.votes,options:round.order.filter(n=>n!==name),count:Object.keys(round.votes).length,total:round.order.filter(online).length};
   if(phase==="guess")return {...base,mine:imp,impName:round.impostor,options:imp?round.guesses:[]};
   return {...base,...round.result,scores:[...players].map(([n,p])=>[n,p.score]).sort((a,b)=>b[1]-a[1])};
@@ -165,6 +171,8 @@ function startRound(){
   const word=mix(free)[0];used.add(word);
   round={cat,word,order,impostor:mix(order)[0],starter:mix(order)[0],votes:{},
     guesses:mix([word,...mix(BANK[cat].filter(w=>w!==word)).slice(0,5)])};
+  const k=order.indexOf(round.starter);
+  round.questions=mix(QUESTIONS).slice(0,order.length).map((q,i)=>[q,order[(k+i)%order.length]]);
   phase="role";sync();
 }
 function pick(name,value){
@@ -235,7 +243,10 @@ function render(v){
     if(before!=="role")shown=false;
     show("role");paintCard();
     $("theme").textContent="Tema: "+v.cat;
-    $("starter").textContent="Quem começa: "+v.starter;
+    $("questions").replaceChildren(...v.questions.map(([q,n],i)=>{
+      const p=document.createElement("p"),s=document.createElement("small");
+      p.className="q";p.textContent=`${i+1}. ${q}`;s.textContent="Começa respondendo: "+n;p.append(s);return p;
+    }));
     $("openVote").hidden=!isHost;
   }
   if(v.phase==="vote"){
