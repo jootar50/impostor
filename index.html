@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Impostor da Turma</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+body{margin:0;background:#1b1446;color:#fff;font:17px/1.4 system-ui,sans-serif}
+*{box-sizing:border-box}
+main{max-width:440px;margin:0 auto;padding:20px 16px 40px;text-align:center}
+h1,h2{color:#ffd23f;margin:10px 0}
+button,input{display:block;width:100%;border:0;border-radius:14px;padding:15px;margin:10px 0;font:600 1rem system-ui,sans-serif}
+input{text-align:center;background:#fff;color:#111}
+button{background:#33287a;color:#fff;overflow-wrap:anywhere}
+button.main{background:#ffd23f;color:#1b1446}
+button.sel{outline:4px solid #fff}
+button.ok{background:#2fbf71;color:#06261c;opacity:1}
+button.no{background:#e5533d;opacity:1}
+button:disabled{opacity:.6}
+[hidden]{display:none!important}
+#code{font-size:3rem;font-weight:800;letter-spacing:.2em}
+label{display:block;text-align:left;padding:8px 4px}
+li{display:flex;justify-content:space-between;background:#2a2063;border-radius:10px;padding:10px 14px;margin:6px 0;overflow-wrap:anywhere}
+ol{list-style:none;padding:0}
+#word{font-size:2rem;font-weight:800;margin:12px 0}
+#card{min-height:190px;background:#2a2063}
+#kaito{display:block;margin:0 auto;width:320px;max-width:100%;image-rendering:pixelated}
+#role #card{min-height:170px}
+</style>
+</head>
+<body>
+<main>
+<h1>🕵️ Impostor da Turma</h1>
+<canvas id="kaito" width="80" height="44" role="img" aria-label="Kaito, o mascote do jogo, e o Eco"></canvas>
+<p id="msg" role="status"></p>
+
+<section id="home">
+  <input id="name" maxlength="14" placeholder="Seu nome">
+  <button id="create" class="main">Criar sala</button>
+  <input id="join" maxlength="4" placeholder="Código da sala" autocapitalize="characters" autocomplete="off">
+  <button id="enter">Entrar na sala</button>
+</section>
+
+<section id="lobby" hidden>
+  <p>Código da sala</p>
+  <div id="code"></div>
+  <div id="cats"></div>
+  <h2>Quem está na sala</h2>
+  <ol id="people"></ol>
+  <button id="start" class="main">Começar rodada</button>
+</section>
+
+<section id="role" hidden>
+  <p id="theme"></p>
+  <button id="card"></button>
+  <p id="starter"></p>
+  <p>Cada um fala <b>uma palavra</b> sobre o segredo, em voz alta. Deem duas voltas e discutam.</p>
+  <button id="openVote" class="main">Abrir votação</button>
+</section>
+
+<section id="choose" hidden>
+  <h2 id="chooseTitle"></h2>
+  <div id="opts"></div>
+  <button id="force">Encerrar sem esperar</button>
+</section>
+
+<section id="end" hidden>
+  <h2 id="winner"></h2>
+  <p id="reveal"></p>
+  <ol id="scores"></ol>
+  <button id="again" class="main">Voltar à sala</button>
+</section>
+</main>
+
+<script>
+// ===== PALAVRAS SECRETAS: pode acrescentar quantas quiser =====
+const BANK={
+"Futebol":["Pênalti","Goleiro","Árbitro","Escanteio","Maracanã","Pelé","Neymar","Marta","Copa do Mundo","Chuteira","Cartão vermelho","Torcida","Impedimento","Gol de bicicleta","Técnico","VAR"],
+"Harry Potter":["Hogwarts","Quadribol","Pomo de ouro","Varinha","Dumbledore","Hermione","Voldemort","Hagrid","Chapéu Seletor","Capa da invisibilidade","Vassoura","Coruja","Dobby","Snape","Mapa do Maroto","Beco Diagonal"],
+"Igreja e Bíblia":["Arca de Noé","Davi e Golias","Moisés","Santa Ceia","Batismo","Louvor","Pastor","Jonas","Sansão","Escola Dominical","Dízimo","Congresso de jovens","Oração","Púlpito","Maná","Jejum"],
+"Música":["Violão","Bateria","Microfone","Sanfona","Karaokê","Coral","Pandeiro","Fone de ouvido","Show","Samba","Forró","Piano","Refrão","Maestro","Violino","Caixa de som"],
+"Desenhos":["Bob Esponja","Turma da Mônica","Scooby-Doo","Shrek","Tom e Jerry","Pica-Pau","Frozen","O Rei Leão","Toy Story","Nemo","Os Simpsons","Dragon Ball","Naruto","Pokémon","Cebolinha","Patrulha Canina"]
+};
+
+const PREFIX="impostorturma-v1-";
+const $=id=>document.getElementById(id);
+const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const show=id=>["home","lobby","role","choose","end"].forEach(s=>$(s).hidden=s!==id);
+const say=t=>$("msg").textContent=t;
+
+let peer,isHost=false,myName="",hostConn,view={},shown=false;
+// estado guardado por quem criou a sala
+const players=new Map(); // nome -> {score, conn}
+let phase="lobby",round=null,used=new Set();
+const online=n=>{const p=players.get(n);return !!p&&(!p.conn||p.conn.open)};
+
+function createRoom(){
+  const L="ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const code=Array.from({length:4},()=>L[Math.random()*L.length|0]).join("");
+  say("Criando a sala...");
+  peer=new Peer(PREFIX+code);
+  peer.on("open",()=>{
+    if(isHost)return;
+    isHost=true;say("");$("code").textContent=code;
+    players.set(myName,{score:0,conn:null});
+    for(const cat in BANK){
+      const l=document.createElement("label"),c=document.createElement("input");
+      c.type="checkbox";c.checked=true;c.value=cat;c.style.cssText="display:inline;width:auto;margin:0 8px 0 0";
+      l.append(c,cat);$("cats").append(l);
+    }
+    sync();
+  });
+  peer.on("connection",onPlayer);
+  peer.on("disconnected",()=>peer.reconnect());
+  peer.on("error",e=>{
+    if(isHost)return;
+    if(e.type==="unavailable-id"){peer.destroy();createRoom()}
+    else{say("Não consegui criar a sala. Confira a internet.");$("create").disabled=false}
+  });
+}
+function onPlayer(conn){
+  let name;
+  conn.on("data",m=>{
+    if(m.type==="hello"&&!name){
+      const base=String(m.name).trim().slice(0,14)||"Amigo";
+      name=base;
+      for(let n=2;online(name);n++)name=base+" "+n;
+      const old=players.get(name);
+      players.set(name,{score:old?old.score:0,conn});
+      sync();
+    }
+    if(m.type==="pick"&&name)pick(name,m.value);
+  });
+  conn.on("close",()=>{
+    const p=players.get(name);
+    if(!p||p.conn!==conn)return;
+    if(phase==="lobby")players.delete(name);
+    sync();
+  });
+}
+// monta a tela de cada pessoa (o impostor nunca recebe a palavra)
+function viewFor(name){
+  const base={phase,code:$("code").textContent,names:[...players.keys()]};
+  if(phase==="lobby")return base;
+  if(!round.order.includes(name))return {...base,phase:"wait"};
+  const imp=name===round.impostor;
+  if(phase==="role")return {...base,cat:round.cat,impostor:imp,word:imp?null:round.word,starter:round.starter};
+  if(phase==="vote")return {...base,done:name in round.votes,options:round.order.filter(n=>n!==name),count:Object.keys(round.votes).length,total:round.order.filter(online).length};
+  if(phase==="guess")return {...base,mine:imp,impName:round.impostor,options:imp?round.guesses:[]};
+  return {...base,...round.result,scores:[...players].map(([n,p])=>[n,p.score]).sort((a,b)=>b[1]-a[1])};
+}
+function sync(){
+  for(const [n,p] of players)if(p.conn&&p.conn.open)p.conn.send(viewFor(n));
+  render(viewFor(myName));
+}
+function startRound(){
+  const cats=[...$("cats").querySelectorAll("input:checked")].map(c=>c.value);
+  const order=[...players.keys()].filter(online);
+  if(order.length<3)return say("Precisa de pelo menos 3 jogadores.");
+  if(!cats.length)return say("Marque pelo menos um tema.");
+  const cat=mix(cats)[0];
+  let free=BANK[cat].filter(w=>!used.has(w));
+  if(!free.length){BANK[cat].forEach(w=>used.delete(w));free=BANK[cat]}
+  const word=mix(free)[0];used.add(word);
+  round={cat,word,order,impostor:mix(order)[0],starter:mix(order)[0],votes:{},
+    guesses:mix([word,...mix(BANK[cat].filter(w=>w!==word)).slice(0,5)])};
+  phase="role";sync();
+}
+function pick(name,value){
+  if(phase==="vote"&&round.order.includes(name)&&!(name in round.votes)&&round.order.includes(value)&&value!==name){
+    round.votes[name]=value;
+    if(round.order.filter(online).every(n=>n in round.votes))countVotes();else sync();
+  }else if(phase==="guess"&&name===round.impostor)finish(value===round.word,value===round.word?"Foi descoberto, mas adivinhou a palavra!":"Foi descoberto e errou a palavra.");
+}
+function countVotes(){
+  const t={};Object.values(round.votes).forEach(v=>t[v]=(t[v]||0)+1);
+  const top=Math.max(0,...Object.values(t)),most=Object.keys(t).filter(n=>t[n]===top);
+  if(most.length===1&&most[0]===round.impostor){phase="guess";sync()}
+  else finish(true,most.length===1?`A turma acusou ${most[0]}, que era inocente.`:"A votação empatou.");
+}
+function finish(impWins,why){
+  for(const n of round.order){
+    const p=players.get(n);if(!p)continue;
+    if(impWins){if(n===round.impostor)p.score+=3}else if(n!==round.impostor)p.score+=1;
+  }
+  round.result={impWins,why,impName:round.impostor,secret:round.word};
+  phase="end";sync();
+}
+
+function joinRoom(code){
+  say("Entrando...");
+  peer=new Peer();
+  let failed=false;
+  const fail=t=>{if(failed)return;failed=true;say(t);show("home");$("enter").disabled=false;peer.destroy()};
+  peer.on("open",()=>{
+    if(hostConn&&hostConn.open)return;
+    hostConn=peer.connect(PREFIX+code,{reliable:true});
+    hostConn.on("open",()=>{say("");hostConn.send({type:"hello",name:myName})});
+    hostConn.on("data",render);
+    hostConn.on("close",()=>fail("A conexão caiu. Entre de novo com o mesmo nome."));
+  });
+  peer.on("error",e=>fail(e.type==="peer-unavailable"?"Sala não encontrada. Confira o código.":"Falha na conexão. Tente de novo."));
+}
+const send=value=>isHost?pick(myName,value):hostConn.send({type:"pick",value});
+
+function paintCard(){
+  const c=$("card");c.replaceChildren();
+  const line=(t,id)=>{const d=document.createElement("div");d.textContent=t;if(id)d.id=id;c.append(d)};
+  if(!shown){line("👆 Toque para ver seu papel","word");line("Não deixe ninguém olhar")}
+  else{if(view.impostor){line("VOCÊ É O IMPOSTOR","word");line("Disfarce e descubra a palavra")}else{line("A palavra secreta é");line(view.word,"word")}line("Toque para esconder")}
+}
+function options(list){
+  $("opts").replaceChildren(...list.map(o=>{
+    const b=document.createElement("button");b.textContent=o;
+    b.onclick=()=>{[...$("opts").children].forEach(x=>x.disabled=true);b.className="sel";send(o)};
+    return b;
+  }));
+}
+function rows(el,data){
+  el.replaceChildren(...data.map(([a,b])=>{
+    const li=document.createElement("li"),x=document.createElement("span"),y=document.createElement("span");
+    x.textContent=a;y.textContent=b;li.append(x,y);return li;
+  }));
+}
+function render(v){
+  const before=view.phase;view=v;say("");
+  if(v.phase==="lobby"||v.phase==="wait"){
+    show("lobby");$("code").textContent=v.code;
+    $("start").hidden=$("cats").hidden=!isHost;
+    rows($("people"),v.names.map(n=>[n,""]));
+    if(!isHost)say(v.phase==="wait"?"Rodada em andamento. Você entra na próxima.":"Esperando o dono da sala começar...");
+  }
+  if(v.phase==="role"){
+    if(before!=="role")shown=false;
+    show("role");paintCard();
+    $("theme").textContent="Tema: "+v.cat;
+    $("starter").textContent="Quem começa: "+v.starter;
+    $("openVote").hidden=!isHost;
+  }
+  if(v.phase==="vote"){
+    show("choose");$("force").hidden=!isHost;
+    $("chooseTitle").textContent="Quem é o impostor?";
+    if(before!=="vote")options(v.options);
+    if(v.done){[...$("opts").children].forEach(x=>x.disabled=true);say(`Voto enviado. ${v.count} de ${v.total} votaram.`)}
+  }
+  if(v.phase==="guess"){
+    show("choose");$("force").hidden=!isHost;
+    $("chooseTitle").textContent=v.mine?"Pegaram você! Qual era a palavra?":`${v.impName} era o impostor! Agora tenta adivinhar a palavra...`;
+    if(before!=="guess")options(v.options);
+  }
+  if(v.phase==="end"){
+    show("end");
+    $("winner").textContent=v.impWins?"😈 O impostor venceu!":"🎉 A turma venceu!";
+    $("reveal").textContent=`${v.why} Impostor: ${v.impName}. Palavra: ${v.secret}.`;
+    rows($("scores"),v.scores);
+    $("again").hidden=!isHost;
+  }
+}
+function ready(){
+  myName=$("name").value.trim();
+  if(!myName){say("Escreva seu nome.");return false}
+  if(!window.Peer){say("Sem conexão. Recarregue a página.");return false}
+  return true;
+}
+$("create").onclick=()=>{if(ready()){$("create").disabled=true;createRoom()}};
+$("enter").onclick=()=>{
+  const code=$("join").value.trim().toUpperCase();
+  if(!ready())return;
+  if(code.length!==4)return say("O código tem 4 letras.");
+  $("enter").disabled=true;joinRoom(code);
+};
+$("card").onclick=()=>{shown=!shown;paintCard()};
+$("start").onclick=startRound;
+$("openVote").onclick=()=>{phase="vote";sync()};
+$("force").onclick=()=>{if(phase==="vote")countVotes();else if(phase==="guess")finish(false,"O impostor foi descoberto.")};
+$("again").onclick=()=>{phase="lobby";for(const n of [...players.keys()])if(!online(n))players.delete(n);sync()};
+</script>
+<script>
+// ===== MASCOTE: Kaito em pixel art =====
+(()=>{
+const cv=$("kaito"),g=cv.getContext("2d"),W=80,H=44,C=22; // C = centro do palco
+const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function sprite(t,eco){
+  const px=new Map();
+  const R=(x,y,w,h,c)=>{for(let i=x;i<x+w;i++)for(let j=y;j<y+h;j++)px.set(i+","+j,c)};
+  const happy=!eco&&!$("end").hidden;
+  const b=(t/(happy?2:5)|0)%2;                 // respiração / pulinho
+  const jump=happy&&b?-2:0, y=b+jump, f=jump; // y = parte de cima, f = pés
+  const S="#b0714a",s="#8c5336",H1="#6b2232",H2="#913447",H3="#47141f",P="#ece5d2",p="#c3b99f",A="#2f74e6",G="#d6ab45",g2="#80601f";
+  // Iwatsune
+  R(28,6+y,2,34-b,G); for(let j=11;j<37;j+=5)R(28,j+y,2,1,g2);
+  R(27,4+y,4,3,G);R(28,5+y,2,1,"#fff3b0");R(27,39+jump,4,2,g2);
+  // pernas e pés
+  R(12,32+y,12,3-b,P);R(12,34+f+1,5,5,P);R(19,35+f,5,5,P);R(17,33+y,2,2,p);R(15,36+f,2,4,p);R(19,36+f,1,4,p);
+  R(11,40+f,6,2,"#5a3a28");R(19,40+f,6,2,"#5a3a28");
+  // tronco, faixa da cintura
+  R(12,23+y,12,9,S);R(12,23+y,1,9,s);R(23,23+y,1,9,s);R(15,30+y,6,1,s);R(12,31+y,12,2,"#3b3050");
+  // braços
+  R(9,24+y,3,9,S);R(9,31+y,3,2,A);R(9,33+y,3,2,S);
+  R(24,24+y,3,3,S);R(25,26+y,3,3,S);R(27,26+y,4,4,S);R(25,26+y,2,3,A);
+  // marca no peito: anel incompleto que brilha
+  const glow=["#e3ac84","#f0c892","#ffe07a","#fff6c2","#ffe07a","#f0c892"][(t/3|0)%6];
+  [[16,24],[17,24],[19,24],[15,25],[20,25],[15,26],[15,27],[20,27],[20,28],[16,29],[18,29],[19,29],[15,28],[17,26],[18,27],[21,24],[22,23]].forEach(([a,c])=>R(a,c+y,1,1,glow));
+  // cabeça
+  R(11,9+y,14,13,S);R(12,22+y,12,1,S);R(16,22+y,4,1,s);R(9,15+y,2,4,S);R(25,15+y,2,4,S);
+  // olhos (piscam)
+  if(!eco&&(t%34<2||happy)){R(13,17+y,3,1,H3);R(20,17+y,3,1,H3)}
+  else for(const x of [13,20]){R(x,15+y,3,1,H3);R(x,16+y,3,3,"#59d9ff");R(x+1,17+y,2,2,"#1668c4");R(x,16+y,1,1,"#ffffff")}
+  R(16,20+y,4,1,"#5c2a1e");if(happy){R(16,21+y,4,1,"#e2786a")}
+  // cabelo bagunçado
+  const w=(t/6|0)%2;
+  R(10,7+y,16,6,H1);R(12,5+y,12,2,H1);R(9,9+y,3,8,H1);R(24,9+y,3,8,H1);
+  [[11,13,3,2],[15,13,2,3],[17,13,3,1],[21,13,3,2],[23,15,1,2],[12,15,1,1]].forEach(r=>R(r[0],r[1]+y,r[2],r[3],H1));
+  R(8-w,8+y,2,3,H1);R(26,7+y+w,2,3,H1);R(13+w,3+y,3,2,H1);R(19,2+y+w,2,3,H1);R(22,4+y,3,2,H1);R(9,5+y,2,2,H1);
+  R(13,7+y,5,1,H2);R(15,5+y,3,1,H2);R(19,8+y,4,1,H2);R(11,10+y,2,1,H2);
+  R(9,15+y,1,3,H3);R(26,15+y,1,3,H3);R(14,11+y,1,2,H3);R(19,10+y,1,3,H3);
+  return px;
+}
+// o Eco é a sombra do Kaito, com olhos e marca roxos
+const shade=c=>["#59d9ff","#ffffff","#1668c4"].includes(c)?"#f0dcff":/^#(e3ac84|f0c892|ffe07a|fff6c2)$/.test(c)?"#a855f7":["#6b2232","#913447","#47141f"].includes(c)?"#2a1245":"#140b22";
+function draw(px,x,eco){
+  const put=(a,b)=>g.fillRect(a+x,b,1,1);
+  g.fillStyle=eco?"#8b5cf6":"#0a0618";
+  for(const k of px.keys()){const [a,c]=k.split(",").map(Number);for(const [i,j] of [[1,0],[-1,0],[0,1],[0,-1]])if(!px.has((a+i)+","+(c+j)))put(a+i,c+j)}
+  for(const [k,c] of px){const [a,d]=k.split(",").map(Number);g.fillStyle=eco?shade(c):c;put(a,d)}
+}
+// roteiro: Kaito sozinho -> Eco surge -> aproxima -> empurra -> fica no lugar
+function frame(t){
+  g.clearRect(0,0,W,H);
+  let kx=C,ex=null,alpha=1;
+  if(t>=40){
+    if(t<52){ex=50;alpha=(t-39)/12}
+    else ex=Math.max(C,50-(t-52)*2);
+    kx=Math.min(C,ex-23);
+    if(ex===C)kx=-1-(t-66)*5;           // Kaito é jogado para fora
+  }
+  if(kx>-40)draw(sprite(t),kx,false);
+  if(ex!==null){
+    g.globalAlpha=alpha;draw(sprite(t,true),ex,true);
+    g.fillStyle="#8b5cf6";               // fumaça sombria
+    for(let i=0;i<7;i++)g.fillRect(ex+6+(i*11)%25,40-(t+i*9)%34,1,1);
+    g.globalAlpha=1;
+  }
+}
+let t=3;frame(t);
+if(!still)setInterval(()=>frame(++t),110);
+cv.onclick=()=>{t=0;frame(t)};           // toque: o Kaito volta
+})();
+</script>
+</body>
+</html>
