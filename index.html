@@ -97,7 +97,7 @@ figure{margin:0;background:#2a2063;border-radius:12px;padding:6px;overflow-wrap:
   <button id="card"></button>
   <h2>Perguntas da rodada</h2>
   <div id="questions"></div>
-  <p><b>Todos respondem</b> cada pergunta em voz alta, com poucas palavras e sem falar o segredo. Depois discutam e votem.</p>
+  <p><b>Todos respondem</b> cada pergunta em voz alta, com uma resposta curta e <b>sem explicar o porquê</b>. Nada de só "sim", "não" ou "tanto faz". Sem falar o segredo. Depois discutam e votem.</p>
   <button id="openVote" class="main">Abrir votação</button>
 </section>
 
@@ -208,7 +208,7 @@ function buildThemes(){
 }
 
 // ===== PERGUNTAS: o jogo sorteia uma por participante =====
-const QUESTIONS=["Onde você costuma ver ou ouvir falar disso?", "Que cor vem à sua cabeça?", "Isso te passa alegria, nervoso ou calma?", "Quem da turma tem mais a ver com isso?", "Que som combina com isso?", "Quando você conheceu isso?", "Que outra coisa isso te lembra?", "É mais coisa de criança, de jovem ou de adulto?", "Que lugar combina com isso?", "Se virasse um emoji, qual seria?", "De 0 a 10, quanto você gosta disso?", "Que momento do dia combina com isso?", "Isso é mais antigo ou mais atual?", "Que comida combina com isso?", "Que animal isso te lembra?", "Isso faz muito ou pouco barulho?", "Quem ia gostar de ganhar algo sobre isso?", "O que você faria se isso aparecesse na sua casa?", "É mais fácil desenhar ou imitar?", "Com que frequência você vê isso?", "Que roupa combina com isso?", "Isso é mais divertido sozinho ou em grupo?", "Que dia da semana combina com isso?", "Qual sentimento isso desperta na turma?"];
+const QUESTIONS=["Se isso fosse uma pessoa, qual seria a profissão dela?", "Que cheiro você sente quando pensa nisso?", "Compare o tamanho disso com um objeto da sua casa.", "Descreva a voz que isso teria, se falasse.", "Qual é a pior hora para isso aparecer? Diga o horário.", "Diga a temperatura disso em graus.", "De que material isso seria feito?", "O que você faria com isso numa ilha deserta?", "Descreva o formato disso usando uma comparação.", "Se isso fosse um dia da semana, qual seria?", "O que você diria para isso se encontrasse cara a cara?", "De 0 a 10, quão forte é isso?", "Diga um valor em reais que isso custaria.", "Qual parte do corpo tem mais a ver com isso?", "Que tipo de clima combina com isso?", "Se isso virasse um sabor de sorvete, qual seria?", "Que sentimento isso desperta em você? Conte uma situação.", "Que número de 1 a 100 lembra isso?", "Diga a velocidade disso em km/h.", "Quem seria o pior inimigo disso?", "Descreva um detalhe disso que só se percebe de perto.", "Que barulho sairia se isso caísse no chão?", "Você daria isso de presente para quem?", "Que cena de filme teria isso? Descreva.", "Em que cômodo da casa isso ficaria? Descreva o canto exato.", "Se isso fosse um bicho de estimação, como ele se comportaria?", "Que palavra rima com a primeira coisa que veio na sua cabeça?", "O que as pessoas fazem com isso depois de usar?", "De 0 a 10, qual o volume disso? Que barulho faz?", "Diga quanto isso pesa em quilos.", "Se você sonhasse com isso, como seria o sonho?", "O que não pode faltar perto disso?", "Conte algo engraçado ou estranho que poderia acontecer com isso.", "Que cor NÃO combina com isso?", "Se isso fosse uma estação do ano, qual seria?", "Diga, no seu palpite, há quantos anos isso existe.", "Com qual letra do alfabeto isso se parece?", "Quantas pessoas seriam ideais para aproveitar isso?", "O que isso faria numa festa surpresa?", "Se isso tivesse um superpoder, qual seria?", "Descreva o que isso faz com o seu corpo ou o seu humor.", "Qual seria o pior lugar para encontrar isso?", "Quanto tempo você aguentaria ficar sem isso?", "Descreva o lugar onde isso mais aparece.", "Qual personagem de desenho você colocaria ao lado disso?", "Se isso fosse um meio de transporte, qual seria?", "Descreva isso em uma frase para uma criança de 5 anos.", "Qual seria o apelido engraçado disso?", "Descreva o ambiente onde isso fica melhor.", "Que defeito isso teria se fosse uma pessoa?", "Se isso fosse uma matéria da escola, qual seria?", "O que as pessoas fazem quando só existe um disso?", "Que instrumento musical lembra isso?", "Quantas pessoas cabem em volta disso?", "Como isso ajudaria ou atrapalharia num apocalipse zumbi?", "Qual é o segredo que ninguém conta sobre isso?", "O que uma pessoa precisa para ser boa nisso?", "Se isso virasse uma placa de trânsito, o que ela diria?", "A que altura do chão isso fica? Dê um número.", "O que você faria primeiro se ganhasse isso hoje?", "Descreva as cores disso com três palavras.", "Que grupo de amigos teria isso como símbolo?", "Descreva o gosto disso, mesmo que não seja comida.", "Que problema isso causaria numa viagem de ônibus de 10 horas?", "Quem da turma ficaria mais bravo ao perder isso?", "Se isso fosse uma roupa, seria para qual ocasião?", "Que dia da sua vida isso te lembra?", "Que foto você tiraria disso? Descreva a cena.", "Qual a pior coisa que poderia acontecer com isso?", "Que movimento isso faz: gruda, escorrega, rola ou voa? Descreva."];
 
 const PREFIX="impostorturma-v1-";
 const $=id=>document.getElementById(id);
@@ -361,18 +361,18 @@ function pick(name,value){
   if(phase==="vote"&&round.order.includes(name)&&!(name in round.votes)&&round.order.includes(value)&&value!==name){
     round.votes[name]=value;
     if(round.order.filter(online).every(n=>n in round.votes))countVotes();else sync();
-  }else if(phase==="guess"&&name===round.impostor)finish(value===round.word,value===round.word?"Foi descoberto, mas adivinhou a palavra!":"Foi descoberto e errou a palavra.");
+  }else if(phase==="guess"&&name===round.impostor)finish(value===round.word,value===round.word?"Foi descoberto e adivinhou a palavra, mas não ganha pontos.":"Foi descoberto e errou a palavra.");
 }
 function countVotes(){
   const t={};Object.values(round.votes).forEach(v=>t[v]=(t[v]||0)+1);
   const top=Math.max(0,...Object.values(t)),most=Object.keys(t).filter(n=>t[n]===top);
-  if(most.length===1&&most[0]===round.impostor){phase="guess";sync()}
+  if(most.length===1&&most[0]===round.impostor){round.caught=true;phase="guess";sync()}
   else finish(true,most.length===1?`A turma acusou ${most[0]}, que era inocente.`:"A votação empatou.");
 }
 function finish(impWins,why){
   for(const n of round.order){
     const p=players.get(n);if(!p)continue;
-    if(impWins){if(n===round.impostor)p.score+=3}else if(n!==round.impostor)p.score+=1;
+    if(impWins){if(n===round.impostor&&!round.caught)p.score+=3}else if(n!==round.impostor)p.score+=1;
   }
   round.result={impWins,why,impName:round.impostor,secret:round.word,fake:round.fake};
   phase="end";sync();
